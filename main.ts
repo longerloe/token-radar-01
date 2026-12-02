@@ -89,14 +89,26 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
  * The scorer reads /output as another user, so every file is 0644 and every directory 0755
  * regardless of the umask this process ran under. Applied after the last write, so it covers
  * board.json, data.js, dossier.json and every copied dashboard and screenshot file.
+ *
+ * The output root itself is never chmodded: on the grader it is a mount the program does not
+ * own, and chmod on it throws EPERM, which used to kill the whole run (exit 1) after all the
+ * work was done. Only the files and directories this program created are chmodded, and a
+ * chmod failure is a warning, never fatal: the outputs are already written.
  */
 function chmodTree(root: string): void {
-  chmodSync(root, 0o755);
   for (const name of readdirSync(root)) {
     const path = join(root, name);
-    const st = statSync(path);
-    if (st.isDirectory()) chmodTree(path);
-    else if (st.isFile()) chmodSync(path, 0o644);
+    try {
+      const st = statSync(path);
+      if (st.isDirectory()) {
+        chmodSync(path, 0o755);
+        chmodTree(path);
+      } else if (st.isFile()) {
+        chmodSync(path, 0o644);
+      }
+    } catch (err) {
+      process.stderr.write(`token radar: warning: could not chmod ${path}: ${(err as Error).message}\n`);
+    }
   }
 }
 chmodTree(out);
